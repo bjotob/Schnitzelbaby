@@ -323,7 +323,6 @@
 
 
     <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-analytics-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-firestore-compat.js"></script>
     <script>
         const canvas = document.getElementById('game');
@@ -341,13 +340,11 @@
         };
 
         let db = null;
-        let analytics = null;
         let leaderboardEligible = false;
         let scoreSubmitted = false;
 
         try {
             firebase.initializeApp(firebaseConfig);
-            if (firebase.analytics) analytics = firebase.analytics();
             db = firebase.firestore();
         } catch (error) {
             console.warn('Firebase leaderboard unavailable:', error);
