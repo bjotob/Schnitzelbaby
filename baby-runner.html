@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Baby Runner 3D • Avoid Lettuces, Collect Schnitzels!</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        #score-container {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #fff;
+            font-size: 32px;
+            font-weight: bold;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.85);
+            z-index: 10;
+            letter-spacing: 1px;
+        }
+        #instructions {
+            position: absolute;
+            bottom: 25px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255,255,255,0.85);
+            font-size: 15px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.7);
+            z-index: 10;
+            text-align: center;
+            background: rgba(0,0,0,0.3);
+            padding: 8px 20px;
+            border-radius: 20px;
+        }
+
+        @keyframes fadeOut {
+            0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -70%) scale(1.1); }
+        }
+    </style>
+</head>
+<body>
+    <div id="score-container">SCORE: <span id="score">0</span></div>
+    <div id="instructions">ARROW KEYS or A/D — MOVE LEFT/RIGHT &nbsp;&nbsp;|&nbsp;&nbsp; SPACE — JUMP<br>Avoid the lettuces • Collect schnitzels for big points!</div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        let scene, camera, renderer, player, ground;
+        let obstacles = [];
+        let collectibles = [];
+        let score = 0;
+        let gameOver = false;
+        let keys = {};
+        let lastSpawnTime = 0;
+        let clock;
+
+        function createPlayer() {
+            const group = new THREE.Group();
+
+            // Body (blue onesie with dots like the photo)
+            const bodyGeo = new THREE.CylinderGeometry(0.55, 0.65, 1.1, 8);
+            const bodyMat = new THREE.MeshLambertMaterial({ color: 0x4a8be1 });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.position.y = 1.1;
+            group.add(body);
+
+            // White dots on onesie (simple)
+            for (let i = 0; i < 8; i++) {
+                const dot = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.08, 6, 6),
+                    new THREE.MeshLambertMaterial({ color: 0xffffff })
+                );
+                dot.position.set(
+                    (Math.random() - 0.5) * 0.9,
+                    0.8 + Math.random() * 0.8,
+                    (Math.random() - 0.5) * 0.4
+                );
+                group.add(dot);
+            }
+
+            // Head (chubby baby face)
+            const headGeo = new THREE.SphereGeometry(0.5, 16, 16);
+            const headMat = new THREE.MeshLambertMaterial({ color: 0xffdbac });
+            const head = new THREE.Mesh(headGeo, headMat);
+            head.position.y = 2.0;
+            group.add(head);
+
+            // Big cute eyes
+            const eyeGeo = new THREE.SphereGeometry(0.11, 8, 8);
+            const eyeMat = new THREE.MeshLambertMaterial({ color: 0x222222 });
+            const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+            leftEye.position.set(-0.18, 2.08, 0.42);
+            group.add(leftEye);
+            const rightEye = leftEye.clone();
+            rightEye.position.x = 0.18;
+            group.add(rightEye);
+
+            // Tiny smile line (simple)
+            const smileGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.18, 3);
+            const smileMat = new THREE.MeshLambertMaterial({ color: 0x8b4513 });
+            const smile = new THREE.Mesh(smileGeo, smileMat);
+            smile.position.set(0, 1.85, 0.48);
+            smile.rotation.z = Math.PI / 2;
+            group.add(smile);
+
+            // Yellow bib like in the photo
+            const bibGeo = new THREE.PlaneGeometry(0.7, 0.45);
+            const bibMat = new THREE.MeshLambertMaterial({ color: 0xffd700, side: THREE.DoubleSide });
+            const bib = new THREE.Mesh(bibGeo, bibMat);
+            bib.position.set(0, 1.25, 0.45);
+            bib.rotation.y = 0.1;
+            group.add(bib);
+
+            // Arms
+            const armGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.7, 6);
+            const armMat = new THREE.MeshLambertMaterial({ color: 0xffdbac });
+            const leftArm = new THREE.Mesh(armGeo, armMat);
+            leftArm.position.set(-0.7, 1.3, 0);
+            leftArm.rotation.z = 0.6;
+            group.add(leftArm);
+            const rightArm = leftArm.clone();
+            rightArm.position.x = 0.7;
+            rightArm.rotation.z = -0.6;
+            group.add(rightArm);
+
+            // Schnitzel held in hand (like the photo)
+            const heldSchnitzel = new THREE.Mesh(
+                new THREE.BoxGeometry(0.45, 0.12, 0.35),
+                new THREE.MeshLambertMaterial({ color: 0xdaa520 })
+            );
+            heldSchnitzel.position.set(0.85, 1.35, 0.3);
+            heldSchnitzel.rotation.set(0.8, 0.5, 0.3);
+            group.add(heldSchnitzel);
+
+            // Legs
+            const legGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.65, 6);
+            const legMat = new THREE.MeshLambertMaterial({ color: 0x4169e1 });
+            const leftLeg = new THREE.Mesh(legGeo, legMat);
+            leftLeg.position.set(-0.3, 0.45, 0);
+            group.add(leftLeg);
+            const rightLeg = leftLeg.clone();
+            rightLeg.position.x = 0.3;
+            group.add(rightLeg);
+
+            player = group;
+            scene.add(player);
+            player.velocityY = 0;
+        }
+
+        function spawnLettuce() {
+            const lettuce = new THREE.Group();
+
+            // Crinkly lettuce base
+            const bodyGeo = new THREE.CylinderGeometry(0.5, 0.6, 0.9, 8);
+            const bodyMat = new THREE.MeshLambertMaterial({ color: 0x228b22 });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.position.y = 0.6;
+            lettuce.add(body);
+
+            // Big leafy top (more realistic)
+            const topGeo = new THREE.SphereGeometry(0.75, 9, 9);
+            const topMat = new THREE.MeshLambertMaterial({ color: 0x32cd32 });
+            const top = new THREE.Mesh(topGeo, topMat);
+            top.position.y = 1.4;
+            top.scale.set(1.1, 0.55, 1.05);
+            lettuce.add(top);
+
+            // More leafy layers
+            const leafGeo = new THREE.SphereGeometry(0.45, 7, 7);
+            const leafMat = new THREE.MeshLambertMaterial({ color: 0x3cb371 });
+            for (let i = 0; i < 4; i++) {
+                const leaf = new THREE.Mesh(leafGeo, leafMat);
+                leaf.position.set(
+                    (Math.random() - 0.5) * 0.8,
+                    1.1 + Math.random() * 0.6,
+                    (Math.random() - 0.5) * 0.4
+                );
+                leaf.scale.set(0.8 + Math.random() * 0.4, 0.5, 0.9);
+                lettuce.add(leaf);
+            }
+
+            lettuce.position.x = (Math.random() - 0.5) * 9;
+            lettuce.position.z = player.position.z - 35 - Math.random() * 25;
+            lettuce.position.y = 0;
+            lettuce.rotation.y = Math.random() * Math.PI * 2;
+            scene.add(lettuce);
+            obstacles.push(lettuce);
+        }
+
+        function spawnSchnitzel() {
+            const schnitzel = new THREE.Mesh(
+                new THREE.BoxGeometry(1.15, 0.18, 0.8),
+                new THREE.MeshLambertMaterial({ color: 0xdaa520 })
+            );
+            schnitzel.position.x = (Math.random() - 0.5) * 9;
+            schnitzel.position.z = player.position.z - 35 - Math.random() * 25;
+            schnitzel.position.y = 0.55;
+            schnitzel.rotation.y = (Math.random() - 0.5) * 0.9;
+            scene.add(schnitzel);
+            collectibles.push(schnitzel);
+        }
+
+        function updateObstacles() {
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const obs = obstacles[i];
+                const dx = player.position.x - obs.position.x;
+                const dz = player.position.z - obs.position.z;
+                const dist = Math.sqrt(dx * dx + dz * dz);
+
+                if (dist < 1.75 && player.position.y < 1.85) {
+                    gameOver = true;
+                    showGameOver();
+                    return;
+                }
+
+                if (obs.position.z > player.position.z + 8) {
+                    scene.remove(obs);
+                    obstacles.splice(i, 1);
+                }
+            }
+        }
+
+        function updateCollectibles() {
+            for (let i = collectibles.length - 1; i >= 0; i--) {
+                const col = collectibles[i];
+                // Bobbing animation
+                col.position.y = 0.55 + Math.sin(Date.now() / 260 + i * 1.3) * 0.28;
+
+                const dx = player.position.x - col.position.x;
+                const dz = player.position.z - col.position.z;
+                const dist = Math.sqrt(dx * dx + dz * dz);
+
+                if (dist < 1.45) {
+                    score += 15;
+                    document.getElementById('score').textContent = getTotalScore();
+                    showSchnitzelMessage();
+                    scene.remove(col);
+                    collectibles.splice(i, 1);
+                    continue;
+                }
+
+                if (col.position.z > player.position.z + 8) {
+                    scene.remove(col);
+                    collectibles.splice(i, 1);
+                }
+            }
+        }
+
+        function getTotalScore() {
+            const distBonus = Math.floor(player.position.z / 3.2);
+            return score + distBonus;
+        }
+
+        function showGameOver() {
+            const overlay = document.createElement('div');
+            overlay.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.78);display:flex;align-items:center;justify-content:center;flex-direction:column;color:white;z-index:100;';
+            const finalScore = getTotalScore();
+            overlay.innerHTML = `
+                <h1 style="font-size:62px;margin:0 0 8px 0;text-shadow:4px 4px 8px rgba(0,0,0,0.6);">GAME OVER</h1>
+                <p style="font-size:38px;margin:8px 0 30px 0;">Score: ${finalScore}</p>
+                <button id="restart-btn" style="padding:16px 55px;font-size:22px;background:#ffcc33;border:none;border-radius:10px;cursor:pointer;color:#222;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,0.4);">RUN AGAIN</button>
+            `;
+            document.body.appendChild(overlay);
+            document.getElementById('restart-btn').addEventListener('click', () => {
+                overlay.remove();
+                restartGame();
+            });
+        }
+
+        function restartGame() {
+            obstacles.forEach(obs => scene.remove(obs));
+            collectibles.forEach(col => scene.remove(col));
+            obstacles = [];
+            collectibles = [];
+            player.position.set(0, 0.5, 0);
+            player.velocityY = 0;
+            score = 0;
+            document.getElementById('score').textContent = '0';
+            gameOver = false;
+            lastSpawnTime = Date.now();
+            camera.position.set(0, 5.5, player.position.z + 12);
+            camera.lookAt(0, 2.2, player.position.z - 8);
+        }
+
+        function showSchnitzelMessage() {
+            const messages = [
+                "Yummy Schnitzel! 🥳",
+                "Nom nom nom! 😋",
+                "Extra crispy points!",
+                "Baby loves schnitzel!",
+                "Delicious! +15"
+            ];
+            const msg = messages[Math.floor(Math.random() * messages.length)];
+
+            const popup = document.createElement('div');
+            popup.style.cssText = `position:absolute; top:30%; left:50%; transform:translate(-50%,-50%); color:#ffcc33; font-size:28px; font-weight:bold; text-shadow:3px 3px 6px #000; z-index:50; pointer-events:none; animation:fadeOut 1.8s forwards;`;
+            popup.textContent = msg;
+            document.body.appendChild(popup);
+
+            setTimeout(() => popup.remove(), 2000);
+        }
+
+        function init() {
+            clock = new THREE.Clock();
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            document.body.appendChild(renderer.domElement);
+
+            scene = new THREE.Scene();
+            scene.fog = new THREE.Fog(0x87ceeb, 45, 130);
+
+            camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.1, 400);
+
+            // Long road for endless run
+            const groundGeo = new THREE.PlaneGeometry(26, 1200);
+            const groundMat = new THREE.MeshLambertMaterial({ color: 0x555555 });
+            ground = new THREE.Mesh(groundGeo, groundMat);
+            ground.rotation.x = -Math.PI * 0.5;
+            ground.position.z = 200;
+            scene.add(ground);
+
+            // Long grass sides
+            const grassGeo = new THREE.PlaneGeometry(11, 1200);
+            const grassMat = new THREE.MeshLambertMaterial({ color: 0x2e8b57 });
+            const leftGrass = new THREE.Mesh(grassGeo, grassMat);
+            leftGrass.rotation.x = -Math.PI * 0.5;
+            leftGrass.position.set(-18.5, 0.02, 200);
+            scene.add(leftGrass);
+            const rightGrass = leftGrass.clone();
+            rightGrass.position.x = 18.5;
+            scene.add(rightGrass);
+
+            createPlayer();
+            player.position.set(0, 0.5, 0);
+
+            // Lights
+            const hemi = new THREE.HemisphereLight(0xffffff, 0x555555, 0.85);
+            scene.add(hemi);
+            const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+            sun.position.set(12, 28, 8);
+            scene.add(sun);
+
+            // Controls
+            document.addEventListener('keydown', (e) => {
+                keys[e.key] = true;
+                if (e.key === ' ' || e.key === 'Spacebar') e.preventDefault();
+            });
+            document.addEventListener('keyup', (e) => {
+                keys[e.key] = false;
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            // Initial objects
+            setTimeout(() => { if (!gameOver) spawnLettuce(); }, 300);
+            setTimeout(() => { if (!gameOver) spawnLettuce(); }, 900);
+            setTimeout(() => { if (!gameOver) spawnSchnitzel(); }, 1400);
+
+            lastSpawnTime = Date.now();
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (gameOver) {
+                renderer.render(scene, camera);
+                return;
+            }
+
+            const delta = Math.min(clock.getDelta(), 0.06);
+
+            // Left/Right
+            let moveX = 0;
+            if (keys['ArrowLeft'] || keys['a'] || keys['A']) moveX -= 1;
+            if (keys['ArrowRight'] || keys['d'] || keys['D']) moveX += 1;
+            player.position.x += moveX * 9.5 * delta;
+            player.position.x = Math.max(-6.8, Math.min(6.8, player.position.x));
+
+            // Jump
+            if ((keys[' '] || keys['Spacebar']) && player.position.y <= 0.7) {
+                player.velocityY = 9.8;
+                keys[' '] = false;
+                keys['Spacebar'] = false;
+            }
+
+            // Gravity + Y movement
+            player.velocityY = player.velocityY || 0;
+            player.velocityY -= 23 * delta;
+            player.position.y += player.velocityY * delta;
+            if (player.position.y < 0.5) {
+                player.position.y = 0.5;
+                player.velocityY = 0;
+            }
+
+            // Run forward (reversed direction for better view)
+            player.position.z -= 11.5 * delta;
+
+            // Camera follow (adjusted for reverse run)
+            const targetX = player.position.x * 0.38;
+            camera.position.x += (targetX - camera.position.x) * 0.09;
+            camera.position.z = player.position.z + 11.5;
+            camera.position.y = 5.6 + (player.position.y - 0.5) * 0.35;
+            camera.lookAt(
+                player.position.x * 0.55,
+                2.3 + player.position.y * 0.08,
+                player.position.z - 9.5
+            );
+
+            // Spawn
+            if (Date.now() - lastSpawnTime > 520) {
+                lastSpawnTime = Date.now();
+                const r = Math.random();
+                if (r < 0.60) {
+                    spawnLettuce();
+                } else if (r < 0.93) {
+                    spawnSchnitzel();
+                }
+                if (Math.random() < 0.22) {
+                    setTimeout(() => {
+                        if (!gameOver) {
+                            if (Math.random() < 0.55) spawnLettuce();
+                            else spawnSchnitzel();
+                        }
+                    }, 260);
+                }
+            }
+
+            updateObstacles();
+            updateCollectibles();
+
+            document.getElementById('score').textContent = getTotalScore();
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
